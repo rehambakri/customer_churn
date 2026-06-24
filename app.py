@@ -2,8 +2,27 @@ import joblib
 import pandas as pd
 import streamlit as st
 
+COMPANY_PLAYBOOKS = {
+    "Month-to-month": "DOC-1: Retention policies dictate that month-to-month contracts should be offered a 1-year contract waiver with a 15% discount on standard rates.",
+    "Fiber optic": "DOC-2: Broadband pricing complaints regarding Fiber connections should be resolved by offering a complimentary 3-month upgrade to the Premium Security bundle.",
+    "Electronic check": "DOC-3: Financial operations mandates migrating non-automated billing methods to Auto-pay via credit card or direct debit by issuing a one-time $5 billing credit.",
+}
+
+def engineer_charges_ratio(X_df):
+    """Creates a ratio feature of MonthlyCharges relative to TotalCharges.
+
+    Handles potential division-by-zero safely by adding a small epsilon.
+    """
+    X_out = X_df.copy()
+    epsilon = 1e-5
+    X_out["ChargesRatio"] = X_out["MonthlyCharges"] / (
+        X_out["TotalCharges"] + epsilon
+    )
+    return X_out
+
+
 # 1. Load the exported pipeline artifact
-model_pipeline = joblib.load("telco_churn_pipeline.pkl")
+model_pipeline = joblib.load("./DataSet/telco_churn_pipeline.pkl")
 
 # 2. Set up the Web App Title and Layout
 st.set_page_config(page_title="Telco Churn Predictor", layout="centered")
@@ -14,50 +33,23 @@ st.write(
 
 st.divider()
 
-# 3. Create Form Fields matching your dataset's columns exactly
-st.subheader("Customer Demographics & Services")
+# 3. Create Form Fields for ONLY the 9 critical columns
+st.subheader("Customer Services & Settings")
 
 col1, col2 = st.columns(2)
 
 with col1:
-    gender = st.selectbox("Gender", ["Male", "Female"])
-    senior = st.selectbox("Senior Citizen?", ["No", "Yes"])
-    partner = st.selectbox("Has Partner?", ["Yes", "No"])
-    dependents = st.selectbox("Has Dependents?", ["No", "Yes"])
-    phone_service = st.selectbox("Phone Service?", ["Yes", "No"])
-    multiple_lines = st.selectbox(
-        "Multiple Lines?", ["No phone service", "No", "Yes"]
-    )
-
-with col2:
     internet_service = st.selectbox(
         "Internet Service Provider", ["DSL", "Fiber optic", "No"]
     )
     online_security = st.selectbox(
         "Online Security?", ["No", "Yes", "No internet service"]
     )
-    online_backup = st.selectbox(
-        "Online Backup?", ["Yes", "No", "No internet service"]
-    )
-    device_protection = st.selectbox(
-        "Device Protection?", ["No", "Yes", "No internet service"]
-    )
     tech_support = st.selectbox(
         "Tech Support?", ["No", "Yes", "No internet service"]
     )
-    streaming_tv = st.selectbox(
-        "Streaming TV?", ["No", "Yes", "No internet service"]
-    )
-    streaming_movies = st.selectbox(
-        "Streaming Movies?", ["No", "Yes", "No internet service"]
-    )
 
-st.divider()
-st.subheader("Account & Financial Contract Metrics")
-
-col3, col4 = st.columns(2)
-
-with col3:
+with col2:
     contract = st.selectbox(
         "Contract Type", ["Month-to-month", "One year", "Two year"]
     )
@@ -72,13 +64,20 @@ with col3:
         ],
     )
 
-with col4:
+st.divider()
+st.subheader("Account & Financial Contract Metrics")
+
+col3, col4 = st.columns(2)
+
+with col3:
     tenure = st.number_input(
         "Tenure (Months customer has stayed)",
         min_value=0,
         max_value=100,
         value=1,
     )
+
+with col4:
     monthly_charges = st.number_input(
         "Monthly Charges ($)", min_value=0.0, max_value=200.0, value=50.0
     )
@@ -87,27 +86,16 @@ with col4:
     )
 
 # 4. Predict Button Logic
+# 4. Predict Button Logic
 st.divider()
 if st.button("Analyze Customer Retention Risk", type="primary"):
-    # Map visual selections to match the preprocessed structural types
-    senior_int = 1 if senior == "Yes" else 0
 
-    # Build input dictionary exactly matching original X columns
+    # 1. Build the input dictionary using exactly the 9 trained parameters
     input_data = {
-        "gender": gender,
-        "SeniorCitizen": senior_int,
-        "Partner": partner,
-        "Dependents": dependents,
         "tenure": int(tenure),
-        "PhoneService": phone_service,
-        "MultipleLines": multiple_lines,
         "InternetService": internet_service,
         "OnlineSecurity": online_security,
-        "OnlineBackup": online_backup,
-        "DeviceProtection": device_protection,
         "TechSupport": tech_support,
-        "StreamingTV": streaming_tv,
-        "StreamingMovies": streaming_movies,
         "Contract": contract,
         "PaperlessBilling": paperless,
         "PaymentMethod": payment,
@@ -115,22 +103,45 @@ if st.button("Analyze Customer Retention Risk", type="primary"):
         "TotalCharges": float(total_charges),
     }
 
-    # Convert single dictionary directly to DataFrame row
+    # 2. Convert to DataFrame row
     input_df = pd.DataFrame([input_data])
 
-    # Run predictions through the saved pipeline object
+    # 3. Run predictions
     prediction = model_pipeline.predict(input_df)[0]
     prediction_proba = model_pipeline.predict_proba(input_df)[0][1]
 
     # Display results visually
     if prediction == 1:
         st.error(
-            f"🚨 **High Risk of Churn!** This customer has a **{prediction_proba:.1%}** probability of leaving the service."
+            f" **High Risk of Churn!** This customer has a **{prediction_proba:.1%}** probability of leaving the service."
         )
-        st.warning(
-            "Recommendation: Offer a long-term contract incentive or a billing discount immediately."
-        )
+
+        # --- SIMULATED RAG: Document Retrieval Step ---
+        retrieved_chunks = []
+        if contract in COMPANY_PLAYBOOKS:
+            retrieved_chunks.append(COMPANY_PLAYBOOKS[contract])
+        if internet_service in COMPANY_PLAYBOOKS:
+            retrieved_chunks.append(COMPANY_PLAYBOOKS[internet_service])
+        if payment in COMPANY_PLAYBOOKS:
+            retrieved_chunks.append(COMPANY_PLAYBOOKS[payment])
+
+
+        # --- DYNAMIC PRESCRIPTIVE STRATEGY ---
+        st.subheader(" Adaptive Prescriptive Strategy")
+
+        # Now, the recommendations are directly tied to what was retrieved!
+        if retrieved_chunks:
+            for chunk in retrieved_chunks:
+                # Clean up the document ID string for display if needed
+                clean_recommendation = chunk.split(": ")[1] if ": " in chunk else chunk
+                st.warning(f" **Action Item:** {clean_recommendation}")
+        else:
+            # Fallback baseline recommendation if no special rules hit
+            st.warning(
+                " **Action Item:** Schedule a standard proactive customer success follow-up call to assess pricing or contract satisfaction."
+            )
+
     else:
         st.success(
-            f"✅ **Low Risk/Loyal Customer.** Probability of churn is only **{prediction_proba:.1%}**."
+            f" **Low Risk/Loyal Customer.** Probability of churn is only **{prediction_proba:.1%}**."
         )
